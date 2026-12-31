@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>香港 3D 街頭互動 - 流暢加速優化版</title>
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; touch-action: none; background: #162238; font-family: "PingFang HK", "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #f4f7ff; }
+        canvas { display: block; outline: none; touch-action: none; }
+        #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 5; background: radial-gradient(circle at center, transparent 65%, rgba(6, 10, 20, 0.35) 100%); }
+        #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(320px, 86vw); background: rgba(10, 14, 26, 0.92); backdrop-filter: blur(14px); padding: 22px 26px; border-radius: 14px; border: 1px solid rgba(255, 46, 99, 0.55); box-shadow: 0 0 32px rgba(255, 46, 99, 0.25); text-align: center; pointer-events: none; z-index: 30; }
+        .load-title { font-size: 16px; font-weight: 700; letter-spacing: 2px; color: #fff; margin-bottom: 6px; }
+        #load-sub { font-size: 12px; color: #9fb3d1; margin-bottom: 14px; }
+        .load-bar-bg { width: 100%; height: 6px; background: rgba(255, 255, 255, 0.12); border-radius: 99px; overflow: hidden; }
+        #load-bar-fill { width: 15%; height: 100%; background: linear-gradient(90deg, #ff2e63, #ff9f1c, #08d9d6); border-radius: 99px; transition: width 0.2s ease; }
+        #error-banner { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(340px, 88vw); background: rgba(120, 12, 28, 0.94); border: 1px solid #ff6b81; border-radius: 12px; padding: 16px 18px; text-align: center; font-size: 13px; line-height: 1.5; z-index: 40; display: none; }
+        #hint { position: fixed; top: 14px; left: 14px; background: rgba(9, 13, 24, 0.78); backdrop-filter: blur(12px); padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(8, 217, 214, 0.35); border-left: 4px solid #ff2e63; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); z-index: 12; min-width: 240px; }
+        .hk-badge { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+        .hk-street-tag { font-size: 13px; font-weight: 800; letter-spacing: 1.2px; color: #fff; }
+        .hk-sub-tag { font-size: 10px; font-weight: 700; color: #08d9d6; background: rgba(8, 217, 214, 0.14); border: 1px solid rgba(8, 217, 214, 0.4); padding: 2px 7px; border-radius: 99px; }
+        .hint-keys { display: block; }
+        .hint-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #d6e1f2; margin: 4px 0; }
+        .keycap { display: inline-block; min-width: 26px; text-align: center; padding: 2px 7px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.28); border-bottom-width: 2px; border-radius: 5px; font-family: monospace; }
+        .env-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+        .mini-btn { flex: 1; padding: 5px 7px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06); color: #cbd5e1; font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.2s; white-space: nowrap; }
+        .mini-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+        .mini-btn.on { background: rgba(8, 217, 214, 0.22); border-color: #08d9d6; color: #8ffcf9; }
+        .mini-btn.disabled { opacity: 0.45; pointer-events: none; }
+        #enemy-hud { position: fixed; top: 14px; right: 14px; background: rgba(9, 13, 24, 0.76); backdrop-filter: blur(12px); padding: 12px 14px; border-radius: 12px; min-width: 210px; pointer-events: none; z-index: 12; border: 1px solid rgba(255, 46, 99, 0.38); border-right: 4px solid #ff2e63; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); transition: transform 0.12s ease; }
+        #enemy-hud.hit { transform: scale(1.04); border-color: #ff9f1c; }
+        .hud-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; gap: 8px; }
+        .hud-label { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #ff6b81; }
+        #hp-text { font-size: 12.5px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+        #hp-bar-bg { width: 100%; height: 10px; background: rgba(255, 255, 255, 0.14); border-radius: 99px; overflow: hidden; }
+        #hp-bar-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #ff2e63, #ff6b35); transition: width 0.22s ease; }
+        .ko-row { display: flex; justify-content: space-between; align-items: center; margin-top: 7px; font-size: 11px; color: #9fb3d1; }
+        #ko-count { font-size: 13px; font-weight: 800; color: #ffd166; }
+        #vehicle-status { position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%); background: rgba(168, 12, 36, 0.88); backdrop-filter: blur(10px); padding: 8px 18px; border-radius: 99px; font-size: 12.5px; font-weight: 700; display: none; pointer-events: none; z-index: 15; border: 1px solid rgba(255, 209, 102, 0.65); white-space: nowrap; }
+        #taxi-meter { position: fixed; bottom: 24px; right: 20px; background: rgba(12, 14, 20, 0.86); backdrop-filter: blur(12px); border: 1px solid rgba(255, 209, 102, 0.5); border-radius: 12px; padding: 10px 16px; display: none; pointer-events: none; z-index: 15; min-width: 150px; }
+        .meter-head { font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: #ffd166; margin-bottom: 4px; display: flex; justify-content: space-between; }
+        .meter-val { font-family: monospace; font-size: 24px; font-weight: 800; color: #ff3b3b; line-height: 1.1; }
+        .meter-unit { font-size: 11px; color: #9fb3d1; margin-left: 4px; }
+        #controls-ui { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; z-index: 12; max-width: 75vw; padding: 8px 14px; border-radius: 99px; background: rgba(9, 13, 24, 0.68); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.14); }
+        .action-btn { padding: 8px 18px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.06); color: #e2e8f0; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
+        .action-btn:hover { background: rgba(8, 217, 214, 0.2); border-color: #08d9d6; color: #fff; }
+        .action-btn.active { background: linear-gradient(135deg, #ff2e63, #d90429); color: #fff; border-color: #ff6b81; }
+        #mobile-controls { position: fixed; inset: 0; pointer-events: none; z-index: 20; display: none; }
+        #mobile-controls.show { display: block; }
+        #joy-zone { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(24px, env(safe-area-inset-bottom)); width: 136px; height: 136px; border-radius: 50%; background: rgba(9, 13, 24, 0.52); border: 2px solid rgba(8, 217, 214, 0.5); box-shadow: 0 0 24px rgba(8, 217, 214, 0.18), inset 0 0 18px rgba(0, 0, 0, 0.45); pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; }
+        #joy-ring { width: 52px; height: 52px; border-radius: 50%; border: 1px dashed rgba(255, 255, 255, 0.2); pointer-events: none; }
+        #joy-knob { position: absolute; width: 56px; height: 56px; border-radius: 50%; background: radial-gradient(circle at 32% 32%, #4ef2ee, #0891b2); border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 4px 16px rgba(8, 217, 214, 0.55); pointer-events: none; transform: translate(0px, 0px); transition: transform 0.04s linear; }
+        #joy-knob.idle { transition: transform 0.16s ease-out; }
+        .m-pad { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); width: 164px; height: 154px; pointer-events: none; }
+        .m-btn { position: absolute; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; color: #fff; pointer-events: auto; touch-action: none; transition: transform 0.08s ease; }
+        .m-btn:active, .m-btn.pressed { transform: scale(0.9); }
+        #m-punch { right: 0; bottom: 6px; width: 76px; height: 76px; font-size: 15px; background: linear-gradient(135deg, rgba(255, 46, 99, 0.88), rgba(190, 18, 60, 0.92)); border: 2px solid rgba(255, 165, 186, 0.85); box-shadow: 0 6px 20px rgba(255, 46, 99, 0.45); }
+        #m-jump { left: 2px; bottom: 4px; width: 64px; height: 64px; font-size: 13.5px; background: linear-gradient(135deg, rgba(8, 217, 214, 0.82), rgba(14, 116, 144, 0.9)); border: 2px solid rgba(165, 243, 252, 0.85); box-shadow: 0 6px 18px rgba(8, 217, 214, 0.38); }
+        #m-taxi { right: 10px; top: 0; width: 60px; height: 60px; font-size: 12px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.82), rgba(180, 83, 9, 0.9)); border: 2px solid rgba(253, 230, 138, 0.85); box-shadow: 0 6px 16px rgba(245, 158, 11, 0.38); opacity: 0.55; }
+        #m-taxi.ready { opacity: 1; box-shadow: 0 0 22px rgba(255, 209, 102, 0.85); }
+        body.touch-mode #controls-ui { display: none; }
+        body.touch-mode #taxi-meter { top: 96px; bottom: auto; right: 14px; padding: 7px 12px; min-width: 124px; }
+        body.touch-mode .meter-val { font-size: 19px; }
+        body.touch-mode #vehicle-status { top: 14px; bottom: auto; font-size: 11.5px; padding: 6px 14px; }
+        @media (max-width: 820px), (pointer: coarse) {
+            #hint { min-width: 0; padding: 8px 10px; top: 10px; left: 10px; }
+            .hk-badge { margin-bottom: 6px; padding-bottom: 6px; }
+            .hk-street-tag { font-size: 11.5px; }
+            .hint-keys { display: none; }
+            .env-toggles { margin-top: 0; padding-top: 0; border-top: none; }
+            .mini-btn { font-size: 10.5px; padding: 4px 6px; }
+            #enemy-hud { top: 10px; right: 10px; min-width: 146px; padding: 8px 10px; }
+            .hud-label { font-size: 11px; }
+            #hp-text { font-size: 11px; }
+            .ko-row { font-size: 10px; margin-top: 5px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="vignette"></div>
+
+    <div id="loading">
+        <div class="load-title">香港街頭 · 載入中</div>
+        <div id="load-sub">正在初始化 3D 引擎…</div>
+        <div class="load-bar-bg"><div id="load-bar-fill"></div></div>
+    </div>
+
+    <div id="error-banner"></div>
+
+    <div id="hint">
+        <div class="hk-badge">
+            <span class="hk-street-tag">香港街頭 HONG KONG</span>
+            <span class="hk-sub-tag" id="mode-badge">3D 互動</span>
+        </div>
+        <div class="hint-keys">
+            <div class="hint-row"><span class="keycap">WASD</span> <span>行路（可上天橋）/ 揸紅的</span></div>
+            <div class="hint-row"><span class="keycap">左鍵</span> <span>出拳重擊目標</span></div>
+            <div class="hint-row"><span class="keycap">SPACE</span> <span>向前飛身跳躍</span></div>
+            <div class="hint-row"><span class="keycap">R</span> <span>上落紅的</span></div>
+        </div>
+        <div class="env-toggles">
+            <button type="button" id="btn-rain" class="mini-btn on">微雨：開</button>
+            <button type="button" id="btn-bloom" class="mini-btn on">光暈：開</button>
+            <button type="button" id="btn-touch" class="mini-btn">搖桿：關</button>
+            <button type="button" id="btn-taxi-rot" class="mini-btn on">紅的方向：-90°</button>
+        </div>
+    </div>
+
+    <div id="enemy-hud">
+        <div class="hud-top">
+            <span class="hud-label">街頭目標</span>
+            <span id="hp-text">100 / 100</span>
+        </div>
+        <div id="hp-bar-bg"><div id="hp-bar-fill"></div></div>
+        <div class="ko-row">
+            <span>已擊倒 (KO)</span>
+            <span id="ko-count">0</span>
+        </div>
+    </div>
+
+    <div id="vehicle-status"></div>
+
+    <div id="taxi-meter">
+        <div class="meter-head"><span>市區紅的</span><span>HIRED</span></div>
+        <div><span id="speed-val" class="meter-val">00</span><span class="meter-unit">KM/H</span></div>
+    </div>
+
+    <div id="controls-ui"></div>
+
+    <div id="mobile-controls">
+        <div id="joy-zone">
+            <div id="joy-ring"></div>
+            <div id="joy-knob" class="idle"></div>
+        </div>
+        <div class="m-pad">
+            <div id="m-taxi" class="m-btn">上車</div>
+            <div id="m-jump" class="m-btn">跳躍</div>
+            <div id="m-punch" class="m-btn">出拳</div>
+        </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+                "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+        // 啟用 BVH 加速射線碰撞檢測（將大型網格 Raycast 提速數百倍）
+        THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+        THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+        THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+        const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || ((navigator.maxTouchPoints > 1) && window.innerWidth <= 1024);
+        const errorBannerEl = document.getElementById('error-banner');
+        function showError(msg) {
+            errorBannerEl.innerHTML = msg;
+            errorBannerEl.style.display = 'block';
+        }
+
+        // 1. 場景、鏡頭、渲染器
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1b2942);
+        scene.fog = new THREE.FogExp2(0x1b2942, 0.0022);
+
+        const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.45, isMobile ? 220 : 500);
+        camera.position.set(0, 2.8, 6);
+
+        const renderer = new THREE.WebGLRenderer({
+            antialias: !isMobile,
+            powerPreference: isMobile ? 'default' : 'high-performance'
+        });
+        renderer.setPixelRatio(isMobile ? 1 : Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = !isMobile;
+        if (!isMobile) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.45;
+        document.body.appendChild(renderer.domElement);
+
+        renderer.domElement.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            showError('手機圖像記憶體不足（WebGL Context Lost）<br>請關閉其他分頁後重新整理。');
+        });
+
+        let composer = null;
+        let bloomEnabled = !isMobile;
+        if (!isMobile) {
+            composer = new EffectComposer(renderer);
+            composer.addPass(new RenderPass(scene, camera));
+            composer.addPass(new UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                0.25,
+                0.38,
+                0.88
+            ));
+            composer.addPass(new OutputPass());
+        }
+
+        let rainEnabled = true;
+        const btnRain = document.getElementById('btn-rain');
+        const btnBloom = document.getElementById('btn-bloom');
+        const btnTouch = document.getElementById('btn-touch');
+        const mobileControlsEl = document.getElementById('mobile-controls');
+        if (isMobile) {
+            document.getElementById('mode-badge').textContent = '手機輕量版';
+            btnBloom.textContent = '光暈：省電';
+            btnBloom.classList.remove('on');
+            btnBloom.classList.add('disabled');
+        }
+
+        const isTouchDevice = isMobile || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 820;
+        let touchUiEnabled = isTouchDevice;
+
+        function syncTouchUi() {
+            mobileControlsEl.classList.toggle('show', touchUiEnabled);
+            document.body.classList.toggle('touch-mode', touchUiEnabled);
+            btnTouch.textContent = touchUiEnabled ? '搖桿：開' : '搖桿：關';
+            btnTouch.classList.toggle('on', touchUiEnabled);
+        }
+        syncTouchUi();
+
+        btnRain.addEventListener('click', () => {
+            rainEnabled = !rainEnabled;
+            btnRain.textContent = rainEnabled ? '微雨：開' : '微雨：關';
+            btnRain.classList.toggle('on', rainEnabled);
+            rainSystem.visible = rainEnabled;
+        });
+        btnBloom.addEventListener('click', () => {
+            if (!composer) return;
+            bloomEnabled = !bloomEnabled;
+            btnBloom.textContent = bloomEnabled ? '光暈：開' : '光暈：關';
+            btnBloom.classList.toggle('on', bloomEnabled);
+        });
+        btnTouch.addEventListener('click', () => {
+            touchUiEnabled = !touchUiEnabled;
+            syncTouchUi();
+        });
+
+        const camLookAt = new THREE.Vector3(0, 1.3, 0);
+        const camDesiredPos = new THREE.Vector3();
+        const camDesiredLook = new THREE.Vector3();
+        let MAP_LIMIT = 120;
+
+        // 2. 燈光
+        scene.add(new THREE.HemisphereLight(0xf0f7ff, 0x4b5870, 2.2));
+        scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+
+        const sunLight = new THREE.DirectionalLight(0xfff8eb, 2.1);
+        sunLight.position.set(28, 48, 30);
+        if (!isMobile) {
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.set(2048, 2048);
+            sunLight.shadow.camera.near = 1;
+            sunLight.shadow.camera.far = 160;
+            const d = 45;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            sunLight.shadow.normalBias = 0.04;
+        }
+        scene.add(sunLight);
+        scene.add(sunLight.target);
+
+        const fillLight = new THREE.DirectionalLight(0xcce4ff, 0.95);
+        fillLight.position.set(-28, 30, -24);
+        scene.add(fillLight);
+
+        if (!isMobile) {
+            const fallbackGround = new THREE.Mesh(
+                new THREE.PlaneGeometry(400, 400),
+                new THREE.ShadowMaterial({ opacity: 0.28 })
+            );
+            fallbackGround.rotation.x = -Math.PI / 2;
+            fallbackGround.position.y = -0.08;
+            fallbackGround.receiveShadow = true;
+            scene.add(fallbackGround);
+        }
+
+        // 微雨粒子
+        const rainCount = isMobile ? 250 : 900;
+        const rainGeo = new THREE.BufferGeometry();
+        const rainPositions = new Float32Array(rainCount * 3);
+        for (let i = 0; i < rainCount; i++) {
+            rainPositions[i * 3] = (Math.random() - 0.5) * 40;
+            rainPositions[i * 3 + 1] = Math.random() * 18;
+            rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 40;
+        }
+        rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+        const rainMat = new THREE.PointsMaterial({ color: 0x99ccff, size: 0.09, transparent: true, opacity: 0.36 });
+        const rainSystem = new THREE.Points(rainGeo, rainMat);
+        scene.add(rainSystem);
+
+        function updateRain(delta, centerPos) {
+            if (!rainEnabled) return;
+            rainSystem.position.set(centerPos.x, 0, centerPos.z);
+            const pos = rainGeo.attributes.position.array;
+            for (let i = 0; i < rainCount; i++) {
+                pos[i * 3 + 1] -= 18.0 * delta;
+                if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 18;
+            }
+            rainGeo.attributes.position.needsUpdate = true;
+        }
+
+        // ====== 3D 空間網格 + BVH 加速射線碰撞系統 ======
+        const CELL_SIZE = 5.0;
+        const spatialGrid = new Map();
+        const raycaster = new THREE.Raycaster();
+        const downDir = new THREE.Vector3(0, -1, 0);
+        const rayOrigin = new THREE.Vector3();
+        const normalMatrix = new THREE.Matrix3();
+        const worldNormal = new THREE.Vector3();
+
+        function addMeshToGrid(mesh, box) {
+            const minGX = Math.floor(box.min.x / CELL_SIZE);
+            const maxGX = Math.floor(box.max.x / CELL_SIZE);
+            const minGZ = Math.floor(box.min.z / CELL_SIZE);
+            const maxGZ = Math.floor(box.max.z / CELL_SIZE);
+            for (let gx = minGX; gx <= maxGX; gx++) {
+                for (let gz = minGZ; gz <= maxGZ; gz++) {
+                    const key = `${gx},${gz}`;
+                    let arr = spatialGrid.get(key);
+                    if (!arr) {
+                        arr = [];
+                        spatialGrid.set(key, arr);
+                    }
+                    arr.push(mesh);
+                }
+            }
+        }
+
+        function getNearbyMeshes(x, z, pad = 1.6) {
+            const minGX = Math.floor((x - pad) / CELL_SIZE);
+            const maxGX = Math.floor((x + pad) / CELL_SIZE);
+            const minGZ = Math.floor((z - pad) / CELL_SIZE);
+            const maxGZ = Math.floor((z + pad) / CELL_SIZE);
+            const seen = new Set();
+            const result = [];
+            for (let gx = minGX; gx <= maxGX; gx++) {
+                for (let gz = minGZ; gz <= maxGZ; gz++) {
+                    const arr = spatialGrid.get(`${gx},${gz}`);
+                    if (!arr) continue;
+                    for (let i = 0; i < arr.length; i++) {
+                        const m = arr[i];
+                        if (!seen.has(m)) {
+                            seen.add(m);
+                            result.push(m);
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+
+        function getWorldNormal(hit) {
+            if (!hit.face) return worldNormal.set(0, 1, 0);
+            normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+            return worldNormal.copy(hit.face.normal).applyMatrix3(normalMatrix).normalize();
+        }
+
+        function getGroundHeight(x, z, currentY, maxStepUp = 0.95) {
+            const nearby = getNearbyMeshes(x, z, 0.5);
+            if (nearby.length === 0) return 0;
+
+            rayOrigin.set(x, currentY + maxStepUp, z);
+            raycaster.set(rayOrigin, downDir);
+            raycaster.firstHitOnly = false;
+            raycaster.near = 0;
+            raycaster.far = currentY + maxStepUp + 2.0;
+
+            const hits = raycaster.intersectObjects(nearby, false);
+            let bestY = 0;
+            let found = false;
+
+            for (let i = 0; i < hits.length; i++) {
+                const h = hits[i];
+                const y = h.point.y;
+                if (y > currentY + maxStepUp) continue;
+                const n = getWorldNormal(h);
+                if (Math.abs(n.y) > 0.42) {
+                    if (!found || y > bestY) {
+                        bestY = y;
+                        found = true;
+                    }
+                }
+            }
+            return Math.max(0, bestY);
+        }
+
+        const wallDirs = isMobile
+            ? [
+                new THREE.Vector3(1, 0, 0),
+                new THREE.Vector3(-1, 0, 0),
+                new THREE.Vector3(0, 0, 1),
+                new THREE.Vector3(0, 0, -1)
+            ]
+            : [
+                new THREE.Vector3(1, 0, 0),
+                new THREE.Vector3(-1, 0, 0),
+                new THREE.Vector3(0, 0, 1),
+                new THREE.Vector3(0, 0, -1),
+                new THREE.Vector3(0.7071, 0, 0.7071),
+                new THREE.Vector3(-0.7071, 0, 0.7071),
+                new THREE.Vector3(0.7071, 0, -0.7071),
+                new THREE.Vector3(-0.7071, 0, -0.7071)
+            ];
+
+        function resolveWallCollisions(pos, baseY, radius = 0.45, checkHeight = 1.0) {
+            pos.x = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, pos.x));
+            pos.z = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, pos.z));
+
+            const nearby = getNearbyMeshes(pos.x, pos.z, radius + 0.8);
+            if (nearby.length === 0) return;
+
+            raycaster.firstHitOnly = true;
+            rayOrigin.set(pos.x, baseY + checkHeight, pos.z);
+            for (let dIdx = 0; dIdx < wallDirs.length; dIdx++) {
+                const dir = wallDirs[dIdx];
+                raycaster.set(rayOrigin, dir);
+                raycaster.near = 0.01;
+                raycaster.far = radius;
+
+                const hits = raycaster.intersectObjects(nearby, false);
+                if (hits.length > 0) {
+                    const h = hits[0];
+                    const n = getWorldNormal(h);
+                    if (Math.abs(n.y) < 0.45) {
+                        const pushDist = radius - h.distance;
+                        if (pushDist > 0) {
+                            pos.x -= dir.x * pushDist;
+                            pos.z -= dir.z * pushDist;
+                            rayOrigin.x = pos.x;
+                            rayOrigin.z = pos.z;
+                        }
+                    }
+                }
+            }
+            raycaster.firstHitOnly = false;
+        }
+
+        // 3. 噴血粒子 ＋ 四分五裂碎塊特效
+        const goreParticles = [];
+        const bloodMat = new THREE.MeshBasicMaterial({ color: 0xb30000 });
+        const bloodDropGeo = new THREE.SphereGeometry(0.065, 5, 5);
+        const chunkColors = [0x8b0000, 0xc0392b, 0x6e0000, 0xe74c3c];
+
+        function spawnBloodBurst(origin, count = 18) {
+            const actualCount = isMobile ? Math.ceil(count * 0.5) : count;
+            for (let i = 0; i < actualCount; i++) {
+                const drop = new THREE.Mesh(bloodDropGeo, bloodMat);
+                drop.position.copy(origin).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.8 + (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.4));
+                scene.add(drop);
+                goreParticles.push({
+                    mesh: drop,
+                    vel: new THREE.Vector3((Math.random() - 0.5) * 6.5, 2.5 + Math.random() * 4.5, (Math.random() - 0.5) * 6.5),
+                    rotVel: new THREE.Vector3(0, 0, 0),
+                    life: 1.5 + Math.random() * 0.6
+                });
+            }
+        }
+
+        function spawnDismemberExplosion(origin) {
+            spawnBloodBurst(origin, 36);
+            const chunks = isMobile ? 5 : 8;
+            for (let i = 0; i < chunks; i++) {
+                const mat = new THREE.MeshStandardMaterial({ color: chunkColors[i % chunkColors.length], roughness: 0.65 });
+                const chunk = new THREE.Mesh(new THREE.BoxGeometry(0.22 + Math.random() * 0.2, 0.22 + Math.random() * 0.25, 0.22 + Math.random() * 0.2), mat);
+                chunk.position.copy(origin).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.6 + Math.random() * 1.1, (Math.random() - 0.5) * 0.4));
+                scene.add(chunk);
+                goreParticles.push({
+                    mesh: chunk,
+                    vel: new THREE.Vector3((Math.random() - 0.5) * 9.0, 4.5 + Math.random() * 5.0, (Math.random() - 0.5) * 9.0),
+                    rotVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+                    life: 2.6
+                });
+            }
+        }
+
+        function updateGoreParticles(delta) {
+            for (let i = goreParticles.length - 1; i >= 0; i--) {
+                const p = goreParticles[i];
+                p.life -= delta;
+                p.vel.y -= 16.0 * delta;
+                p.mesh.position.addScaledVector(p.vel, delta);
+                p.mesh.rotation.x += p.rotVel.x * delta;
+                p.mesh.rotation.y += p.rotVel.y * delta;
+                p.mesh.rotation.z += p.rotVel.z * delta;
+                if (p.mesh.position.y < 0.08) {
+                    p.mesh.position.y = 0.08;
+                    p.vel.y *= -0.3;
+                    p.vel.x *= 0.65;
+                    p.vel.z *= 0.65;
+                    p.rotVel.multiplyScalar(0.6);
+                }
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    goreParticles.splice(i, 1);
+                }
+            }
+        }
+
+        // 4. 香港市區「紅的」— 改用 ./taxi.glb 模型
+        const carGroup = new THREE.Group();
+        carGroup.position.set(2.4, 0, 2.2);
+        scene.add(carGroup);
+
+        // 保留車頭燈光束（只喺電腦版開 SpotLight，省電防閃退）
+        if (!isMobile) {
+            const headBeam = new THREE.SpotLight(0xfff2c6, 26, 28, Math.PI / 4.2, 0.55, 1.2);
+            headBeam.position.set(0, 0.72, 2.1);
+            const beamTarget = new THREE.Object3D();
+            beamTarget.position.set(0, 0.1, 15);
+            headBeam.target = beamTarget;
+            carGroup.add(headBeam, beamTarget);
+        }
+
+        const carWheels = [];
+        let isDriving = false;
+        let carSpeed = 0;
+        const maxForwardSpeed = 16.0;
+        const maxReverseSpeed = -6.0;
+        const carAccel = 18.0;
+        const carFriction = 7.5;
+        let carHitCooldown = 0;
+        const vehicleStatusEl = document.getElementById('vehicle-status');
+        const taxiMeterEl = document.getElementById('taxi-meter');
+        const speedValEl = document.getElementById('speed-val');
+        const mTaxiBtn = document.getElementById('m-taxi');
+
+        function createPlateTexture(text, bg, fg) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, 256, 64);
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(3, 3, 250, 58);
+            ctx.fillStyle = fg;
+            ctx.font = 'bold 38px Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 128, 34);
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        }
+
+        // 後備方案：萬一 taxi.glb 載入失敗先用方塊的士
+        function buildFallbackCar() {
+            const redBodyMat = new THREE.MeshStandardMaterial({ color: 0xc8102e, metalness: 0.52, roughness: 0.22 });
+            const silverRoofMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.2 });
+            const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.1 });
+            const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, metalness: 0.9, roughness: 0.15 });
+            const bumperMat = new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.65 });
+            const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 });
+
+            const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.58, 4.35), redBodyMat);
+            chassis.position.y = 0.56;
+            const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.22, 0.22), bumperMat);
+            frontBumper.position.set(0, 0.38, 2.15);
+            const rearBumper = frontBumper.clone(); rearBumper.position.z = -2.15;
+            const grille = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 0.08), chromeMat);
+            grille.position.set(0, 0.62, 2.18);
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.64, 2.25), silverRoofMat);
+            cabin.position.set(0, 1.14, -0.1);
+            const glass = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.46, 2.02), glassMat);
+            glass.position.set(0, 1.12, -0.1);
+            carGroup.add(chassis, frontBumper, rearBumper, grille, cabin, glass);
+
+            const taxiLamp = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.26, 0.26), new THREE.MeshBasicMaterial({ map: createPlateTexture('TAXI 的士', '#fffdf2', '#c8102e') }));
+            taxiLamp.position.set(0, 1.58, 0.12);
+            carGroup.add(taxiLamp);
+
+            const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 12);
+            wheelGeo.rotateZ(Math.PI / 2);
+            [[-1.0, 0.36, 1.38], [1.0, 0.36, 1.38], [-1.0, 0.36, -1.38], [1.0, 0.36, -1.38]].forEach(([wx, wy, wz]) => {
+                const wGroup = new THREE.Group();
+                wGroup.position.set(wx, wy, wz);
+                wGroup.add(new THREE.Mesh(wheelGeo, tireMat));
+                carGroup.add(wGroup);
+                carWheels.push(wGroup);
+            });
+        }
+
+        function toggleVehicle() {
+            if (!myModel) return;
+            if (!isDriving) {
+                if (myModel.position.distanceTo(carGroup.position) <= 3.8) {
+                    isDriving = true;
+                    isJumping = false;
+                    isPunching = false;
+                    myModel.visible = false;
+                    myModel.position.copy(carGroup.position);
+                    playerGroundY = carGroup.position.y;
+                    vehicleStatusEl.textContent = touchUiEnabled ? '揸緊市區紅的（按「落車」離開）' : '揸緊市區紅的（按 R 落車 / WASD 穿梭街頭）';
+                    vehicleStatusEl.style.display = 'block';
+                    taxiMeterEl.style.display = 'block';
+                    mTaxiBtn.textContent = '落車';
+                    mTaxiBtn.classList.add('ready');
+                }
+            } else {
+                isDriving = false;
+                carSpeed = 0;
+                const exitOffset = new THREE.Vector3(-1.8, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), carGroup.rotation.y);
+                myModel.position.copy(carGroup.position).add(exitOffset);
+                playerGroundY = getGroundHeight(myModel.position.x, myModel.position.z, carGroup.position.y);
+                myModel.position.y = playerGroundY;
+                myModel.rotation.y = carGroup.rotation.y;
+                resolveWallCollisions(myModel.position, playerGroundY, 0.45, 1.0);
+                myModel.visible = true;
+                vehicleStatusEl.style.display = 'none';
+                taxiMeterEl.style.display = 'none';
+                mTaxiBtn.textContent = '上車';
+                if (idleAction) playAction(idleAction);
+            }
+        }
+
+        // 5. 敵人（foe.glb）
+        const enemyGroup = new THREE.Group();
+        enemyGroup.position.set(0, 0, -4.5);
+        scene.add(enemyGroup);
+
+        let enemyMixer = null;
+        const enemyMeshes = [];
+        const enemyMaxHp = 100;
+        let enemyHp = enemyMaxHp;
+        let enemyAlive = true;
+        let enemyHitFlash = 0;
+        let hasDealtDamage = false;
+        let koCount = 0;
+        const enemyVel = new THREE.Vector3();
+        let enemySpinVel = 0;
+        const enemyHudEl = document.getElementById('enemy-hud');
+        const hpTextEl = document.getElementById('hp-text');
+        const hpBarFillEl = document.getElementById('hp-bar-fill');
+        const koCountEl = document.getElementById('ko-count');
+
+        function setEnemyFlash(isFlashing) {
+            enemyMeshes.forEach((mesh) => {
+                if (mesh.material && mesh.material.emissive) {
+                    mesh.material.emissive.setHex(isFlashing ? 0xffffff : 0x000000);
+                    mesh.material.emissiveIntensity = isFlashing ? 0.85 : 0;
+                }
+            });
+        }
+
+        function updateEnemyHud() {
+            hpTextEl.textContent = enemyAlive ? `${enemyHp} / ${enemyMaxHp}` : '重生中…';
+            hpBarFillEl.style.width = `${Math.max(0, (enemyHp / enemyMaxHp) * 100)}%`;
+            koCountEl.textContent = koCount;
+        }
+
+        function damageEnemy(amount, knockbackVel = null) {
+            if (!enemyAlive) return;
+            enemyHp = Math.max(0, enemyHp - amount);
+            enemyHitFlash = 0.18;
+            setEnemyFlash(true);
+            enemyHudEl.classList.add('hit');
+            setTimeout(() => enemyHudEl.classList.remove('hit'), 140);
+
+            spawnBloodBurst(enemyGroup.position, knockbackVel ? 24 : 14);
+
+            if (knockbackVel) {
+                enemyVel.copy(knockbackVel);
+                enemySpinVel = 12.0;
+            } else if (myModel && !isDriving) {
+                const pushDir = new THREE.Vector3().subVectors(enemyGroup.position, myModel.position).setY(0).normalize();
+                enemyGroup.position.addScaledVector(pushDir, 0.25);
+                resolveWallCollisions(enemyGroup.position, enemyGroup.position.y, 0.45, 1.0);
+            }
+
+            if (enemyHp <= 0) {
+                enemyAlive = false;
+                koCount += 1;
+                spawnDismemberExplosion(enemyGroup.position);
+                enemyGroup.visible = false;
+                setEnemyFlash(false);
+                enemyVel.set(0, 0, 0);
+                enemySpinVel = 0;
+
+                setTimeout(() => {
+                    enemyHp = enemyMaxHp;
+                    enemyAlive = true;
+                    enemyGroup.position.set(0, 0, -4.5);
+                    enemyGroup.rotation.set(0, 0, 0);
+                    enemyGroup.visible = true;
+                    updateEnemyHud();
+                }, 3000);
+            }
+            updateEnemyHud();
+        }
+
+        // 6. 載入器
+        const sceneWrapper = new THREE.Group();
+        scene.add(sceneWrapper);
+
+        let myModel = null;
+        let playerGroundY = 0;
+        let playerVelY = 0;
+        let mixer = null;
+        let currentAction = null;
+        let idleAction = null;
+        let walkAction = null;
+        let jumpAction = null;
+        let punchAction = null;
+        let isMoving = false;
+        let isJumping = false;
+        let isPunching = false;
+        const buttons = [];
+        const clock = new THREE.Clock();
+        const loadingEl = document.getElementById('loading');
+        const loadSubEl = document.getElementById('load-sub');
+        const loadBarFillEl = document.getElementById('load-bar-fill');
+        const uiEl = document.getElementById('controls-ui');
+
+        function playAction(nextAction, fadeDuration = 0.2) {
+            if (!nextAction || nextAction === currentAction) return;
+            if (currentAction) currentAction.fadeOut(fadeDuration);
+            nextAction.reset().fadeIn(fadeDuration).play();
+            currentAction = nextAction;
+            buttons.forEach((item) => item.btn.classList.toggle('active', item.action === nextAction));
+        }
+
+        function triggerJump() {
+            if (isDriving || !jumpAction || isJumping || isPunching) return;
+            isJumping = true;
+            playAction(jumpAction, 0.2);
+        }
+
+        function triggerPunch() {
+            if (isDriving || !punchAction || isPunching || isJumping) return;
+            isPunching = true;
+            hasDealtDamage = false;
+            playAction(punchAction, 0.05);
+        }
+
+        function addButton(label, action) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'action-btn';
+            btn.textContent = label;
+            btn.addEventListener('click', () => {
+                if (isDriving) return;
+                if (action === jumpAction) triggerJump();
+                else if (action === punchAction) triggerPunch();
+                else playAction(action);
+            });
+            uiEl.appendChild(btn);
+            buttons.push({ btn, action });
+        }
+
+        const loader = new GLTFLoader();
+        const dracoLoader = new DRACOLoader();
+        dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+        dracoLoader.setWorkerLimit(isMobile ? 1 : 2);
+        loader.setDRACOLoader(dracoLoader);
+
+        function loadGLTF(url, onProgress) {
+            return new Promise((resolve, reject) => {
+                loader.load(url, resolve, onProgress, reject);
+            });
+        }
+
+        function computeFastWorldBox(root) {
+            root.updateMatrixWorld(true);
+            const totalBox = new THREE.Box3();
+            const tmpBox = new THREE.Box3();
+            root.traverse((obj) => {
+                if (!obj.isMesh || !obj.geometry) return;
+                if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+                if (!obj.geometry.boundingBox) return;
+                tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+                totalBox.union(tmpBox);
+            });
+            return totalBox;
+        }
+
+        async function loadAllAssets() {
+            try {
+                // Step 1: 載入主角與動作
+                loadSubEl.textContent = '載入主角模型 (1/4)…';
+                loadBarFillEl.style.width = '15%';
+                const modelGltf = await loadGLTF('./model.glb');
+                myModel = modelGltf.scene;
+                myModel.traverse((obj) => { if (obj.isMesh && !isMobile) obj.castShadow = true; });
+                scene.add(myModel);
+                mixer = new THREE.AnimationMixer(myModel);
+
+                if (modelGltf.animations && modelGltf.animations.length > 0) {
+                    idleAction = mixer.clipAction(modelGltf.animations[0]);
+                    addButton('Idle 企定', idleAction);
+                    playAction(idleAction);
+                }
+
+                const validBones = {};
+                myModel.traverse((obj) => {
+                    if (obj.isBone || obj.type === 'Bone') {
+                        const cleanKey = obj.name.replace(/^mixamorig\d*:?/i, '').toLowerCase();
+                        validBones[cleanKey] = obj.name;
+                    }
+                });
+
+                async function loadExtraAction(url, label, isOnce = false) {
+                    try {
+                        const animGltf = await loadGLTF(url);
+                        if (!animGltf.animations || animGltf.animations.length === 0) return null;
+                        const clip = animGltf.animations[0];
+                        clip.tracks = clip.tracks.filter((track) => track.name.split('.').pop() === 'quaternion');
+                        clip.tracks.forEach((track) => {
+                            const parts = track.name.split('.');
+                            const prop = parts.pop();
+                            const rawBone = parts.join('.');
+                            const cleanKey = rawBone.replace(/^mixamorig\d*:?/i, '').toLowerCase();
+                            if (validBones[cleanKey]) track.name = `${validBones[cleanKey]}.${prop}`;
+                        });
+                        const action = mixer.clipAction(clip);
+                        if (isOnce) { action.setLoop(THREE.LoopOnce); action.clampWhenFinished = true; }
+                        addButton(label, action);
+                        return action;
+                    } catch (err) {
+                        console.error(`載入 ${url} 失敗：`, err);
+                        return null;
+                    }
+                }
+
+                walkAction = await loadExtraAction('./walk.glb', 'Walk 行路', false);
+                jumpAction = await loadExtraAction('./jump.glb', 'Jump 跳躍', true);
+                punchAction = await loadExtraAction('./punch.glb', 'Punch 出拳', true);
+                if (punchAction) punchAction.timeScale = 1.6;
+
+                mixer.addEventListener('finished', (e) => {
+                    if (e.action === jumpAction) {
+                        isJumping = false;
+                        myModel.position.y = playerGroundY;
+                        if (isMoving && walkAction) playAction(walkAction);
+                        else if (idleAction) playAction(idleAction);
+                    } else if (e.action === punchAction) {
+                        isPunching = false;
+                        hasDealtDamage = false;
+                        if (isMoving && walkAction) playAction(walkAction);
+                        else if (idleAction) playAction(idleAction);
+                    }
+                });
+
+                // Step 2: 載入敵人
+                loadSubEl.textContent = '載入街頭目標 (2/4)…';
+                loadBarFillEl.style.width = '30%';
+                try {
+                    const foeGltf = await loadGLTF('./foe.glb');
+                    const foeModel = foeGltf.scene;
+                    foeModel.traverse((obj) => {
+                        if (obj.isMesh) {
+                            if (!isMobile) { obj.castShadow = true; obj.receiveShadow = true; }
+                            if (obj.material) obj.material = obj.material.clone();
+                            enemyMeshes.push(obj);
+                        }
+                    });
+                    enemyGroup.add(foeModel);
+
+                    let headBone = null;
+                    foeModel.traverse((obj) => {
+                        if ((obj.isBone || obj.type === 'Bone') && obj.name.toLowerCase().includes('head') && !obj.name.toLowerCase().includes('end')) {
+                            headBone = obj;
+                        }
+                    });
+
+                    const faceTex = new THREE.TextureLoader().load('./face.png');
+                    faceTex.colorSpace = THREE.SRGBColorSpace;
+                    const faceMesh = new THREE.Mesh(
+                        new THREE.PlaneGeometry(0.32, 0.38),
+                        new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, side: THREE.DoubleSide })
+                    );
+                    if (headBone) {
+                        faceMesh.scale.set(100, 100, 100);
+                        faceMesh.position.set(0, 10, 12);
+                        headBone.add(faceMesh);
+                    } else {
+                        faceMesh.scale.set(1, 1, 1);
+                        faceMesh.position.set(0, 1.62, 0.16);
+                        enemyGroup.add(faceMesh);
+                    }
+                    if (foeGltf.animations && foeGltf.animations.length > 0) {
+                        enemyMixer = new THREE.AnimationMixer(foeModel);
+                        enemyMixer.clipAction(foeGltf.animations[0]).play();
+                    }
+                } catch (err) {
+                    console.error('載入 foe.glb 失敗：', err);
+                }
+
+                // Step 3: 載入市區紅的 ./taxi.glb
+                loadSubEl.textContent = '載入市區紅的 (3/4)…';
+                loadBarFillEl.style.width = '45%';
+                try {
+                    const taxiGltf = await loadGLTF('./taxi.glb');
+                    const taxiModel = taxiGltf.scene;
+                    taxiModel.traverse((obj) => {
+                        if (!obj.isMesh) return;
+                        if (!isMobile) {
+                            obj.castShadow = true;
+                            obj.receiveShadow = true;
+                        } else if (obj.material) {
+                            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                            mats.forEach((m) => { if (m && m.map) m.map.anisotropy = 1; });
+                        }
+                    });
+
+                    // 自動縮放車身至約 4.35 米長
+                    const tBox = computeFastWorldBox(taxiModel);
+                    const tSize = tBox.getSize(new THREE.Vector3());
+                    const maxDim = Math.max(tSize.x, tSize.z);
+                    if (maxDim > 0) {
+                        const tScale = 4.35 / maxDim;
+                        taxiModel.scale.setScalar(tScale);
+                    }
+
+                    // 預設使用 -90° (-Math.PI / 2)，亦支援左上角按鈕即時旋轉微調
+                    let taxiRotDeg = -90;
+                    const btnTaxiRot = document.getElementById('btn-taxi-rot');
+                    function applyTaxiTransform(deg) {
+                        taxiModel.rotation.y = THREE.MathUtils.degToRad(deg);
+                        taxiModel.position.set(0, 0, 0);
+                        taxiModel.updateMatrixWorld(true);
+                        const scaledBox = computeFastWorldBox(taxiModel);
+                        const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
+                        taxiModel.position.set(
+                            -scaledCenter.x,
+                            -scaledBox.min.y,
+                            -scaledCenter.z
+                        );
+                        if (btnTaxiRot) btnTaxiRot.textContent = `紅的方向：${deg}°`;
+                    }
+                    applyTaxiTransform(taxiRotDeg);
+
+                    if (btnTaxiRot) {
+                        btnTaxiRot.addEventListener('click', () => {
+                            taxiRotDeg = (taxiRotDeg + 90) % 360;
+                            applyTaxiTransform(taxiRotDeg);
+                        });
+                    }
+
+                    carGroup.add(taxiModel);
+                } catch (err) {
+                    console.error('載入 taxi.glb 失敗，改用後備的士模型：', err);
+                    buildFallbackCar();
+                }
+
+                // Step 4: 單獨載入大型香港場景 ./scene.glb
+                loadSubEl.textContent = '載入香港 3D 街景 (4/4)…';
+                loadBarFillEl.style.width = '58%';
+                const sceneGltf = await loadGLTF('./scene.glb', (progress) => {
+                    if (progress.total > 0) {
+                        const p = Math.round((progress.loaded / progress.total) * 100);
+                        loadSubEl.textContent = `載入香港 3D 街景… ${p}%`;
+                        loadBarFillEl.style.width = `${58 + Math.round(p * 0.36)}%`;
+                    }
+                });
+
+                loadSubEl.textContent = '正在建立碰撞加速索引…';
+                loadBarFillEl.style.width = '96%';
+
+                const customScene = sceneGltf.scene;
+                const rawBox = computeFastWorldBox(customScene);
+                const size = rawBox.getSize(new THREE.Vector3());
+                const center = rawBox.getCenter(new THREE.Vector3());
+
+                customScene.position.set(-center.x, 0, -center.z);
+                sceneWrapper.add(customScene);
+
+                const autoScale = Math.max(size.x, size.z) > 200 ? 0.0254 : 1.0;
+                sceneWrapper.scale.setScalar(autoScale);
+                sceneWrapper.updateMatrixWorld(true);
+
+                const meshBox = new THREE.Box3();
+                const meshSize = new THREE.Vector3();
+                let indexedCount = 0;
+
+                customScene.traverse((obj) => {
+                    if (!obj.isMesh || !obj.geometry) {
+                        obj.matrixAutoUpdate = false;
+                        return;
+                    }
+
+                    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+                    if (!obj.geometry.boundingBox) {
+                        obj.matrixAutoUpdate = false;
+                        return;
+                    }
+
+                    meshBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+                    meshBox.getSize(meshSize);
+
+                    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                    let isRoadOrFloor = false;
+                    for (const m of mats) {
+                        if (!m) continue;
+                        const mName = (m.name || '').toLowerCase();
+                        if (mName.includes('road') || mName.includes('floor') || mName.includes('paver')) {
+                            isRoadOrFloor = true;
+                        }
+                        if (m.transparent && m.opacity > 0.85) {
+                            m.transparent = false;
+                            m.alphaTest = 0.5;
+                        }
+                        if (isMobile && m.map) m.map.anisotropy = 1;
+                    }
+
+                    // 解決 SketchUp 馬路同底層平面、以及柱身/牆身重疊造成嘅閃爍 (Z-fighting)
+                    const isFlatGround = meshSize.y < 0.08 && Math.abs(meshBox.min.y) < 0.15;
+                    if (isRoadOrFloor && isFlatGround) {
+                        obj.position.y += 0.35; // 喺原模型單位微升少少，徹底分開重疊面
+                        obj.updateMatrixWorld(true);
+                        meshBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+                        for (const m of mats) {
+                            if (!m) continue;
+                            m.polygonOffset = true;
+                            m.polygonOffsetFactor = -2;
+                            m.polygonOffsetUnits = -2;
+                        }
+                    } else {
+                        for (const m of mats) {
+                            if (!m) continue;
+                            m.polygonOffset = true;
+                            m.polygonOffsetFactor = 1;
+                            m.polygonOffsetUnits = 1;
+                            m.shadowSide = THREE.FrontSide;
+                        }
+                    }
+
+                    obj.matrixAutoUpdate = false;
+
+                    if (!isMobile) {
+                        // 場景建築唔自投陰影，徹底消除行路時柱身/牆身嘅黑白雜訊閃爍，同時保留主角同紅的嘅地面陰影
+                        obj.castShadow = false;
+                        obj.receiveShadow = true;
+                    } else {
+                        obj.castShadow = false;
+                        obj.receiveShadow = false;
+                    }
+
+                    if (meshBox.min.y > 18 || meshBox.max.y < -1) return;
+                    if (meshSize.x < 0.12 && meshSize.y < 0.12 && meshSize.z < 0.12) return;
+
+                    if (!obj.geometry.boundsTree) obj.geometry.computeBoundsTree();
+                    addMeshToGrid(obj, meshBox);
+                    indexedCount++;
+                });
+
+                MAP_LIMIT = Math.max(60, Math.max(size.x, size.z) * autoScale * 0.55);
+                loadBarFillEl.style.width = '100%';
+                console.log(`全部載入完成，已建立 BVH 並索引 ${indexedCount} 個 3D 網格`);
+            } catch (err) {
+                console.error('載入過程錯誤：', err);
+                showError('載入 3D 模型時發生錯誤，請檢查網絡或檔案路徑。');
+            } finally {
+                dracoLoader.dispose();
+                loadingEl.style.display = 'none';
+            }
+        }
+        loadAllAssets();
+
+        // 7. 鍵盤、滑鼠 ＋ 手機多點觸控虛擬搖桿控制
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button === 0) triggerPunch();
+        });
+
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (e.code === 'Space') triggerJump();
+            if (e.code === 'KeyR' && !e.repeat) toggleVehicle();
+        });
+        window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+        const joyZone = document.getElementById('joy-zone');
+        const joyKnob = document.getElementById('joy-knob');
+        const JOY_MAX_RADIUS = 44;
+        let joyPointerId = null;
+        let joyCenterX = 0;
+        let joyCenterY = 0;
+        let joyInputX = 0;
+        let joyInputY = 0;
+
+        function updateJoystick(clientX, clientY) {
+            let dx = clientX - joyCenterX;
+            let dy = clientY - joyCenterY;
+            const dist = Math.hypot(dx, dy);
+            if (dist > JOY_MAX_RADIUS) {
+                dx = (dx / dist) * JOY_MAX_RADIUS;
+                dy = (dy / dist) * JOY_MAX_RADIUS;
+            }
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            const nx = dx / JOY_MAX_RADIUS;
+            const ny = dy / JOY_MAX_RADIUS;
+            joyInputX = Math.abs(nx) < 0.14 ? 0 : nx;
+            joyInputY = Math.abs(ny) < 0.14 ? 0 : ny;
+        }
+
+        function resetJoystick() {
+            joyPointerId = null;
+            joyInputX = 0;
+            joyInputY = 0;
+            joyKnob.classList.add('idle');
+            joyKnob.style.transform = 'translate(0px, 0px)';
+        }
+
+        joyZone.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (joyPointerId !== null) return;
+            joyPointerId = e.pointerId;
+            if (joyZone.setPointerCapture) joyZone.setPointerCapture(e.pointerId);
+            const rect = joyZone.getBoundingClientRect();
+            joyCenterX = rect.left + rect.width / 2;
+            joyCenterY = rect.top + rect.height / 2;
+            joyKnob.classList.remove('idle');
+            updateJoystick(e.clientX, e.clientY);
+        });
+        joyZone.addEventListener('pointermove', (e) => {
+            if (e.pointerId !== joyPointerId) return;
+            e.preventDefault();
+            updateJoystick(e.clientX, e.clientY);
+        });
+        joyZone.addEventListener('pointerup', (e) => {
+            if (e.pointerId !== joyPointerId) return;
+            resetJoystick();
+        });
+        joyZone.addEventListener('pointercancel', (e) => {
+            if (e.pointerId !== joyPointerId) return;
+            resetJoystick();
+        });
+
+        function bindTouchButton(el, onPress) {
+            el.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                el.classList.add('pressed');
+                onPress();
+            });
+            const release = () => el.classList.remove('pressed');
+            el.addEventListener('pointerup', release);
+            el.addEventListener('pointercancel', release);
+            el.addEventListener('pointerleave', release);
+        }
+
+        bindTouchButton(document.getElementById('m-punch'), triggerPunch);
+        bindTouchButton(document.getElementById('m-jump'), triggerJump);
+        bindTouchButton(mTaxiBtn, toggleVehicle);
+
+        function handleResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+        }
+        window.addEventListener('resize', handleResize);
+        window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
+
+        function updateFollowCamera(targetObj, distance, height, lookHeight, delta) {
+            const rotY = targetObj.rotation.y;
+            camDesiredPos.set(
+                targetObj.position.x - Math.sin(rotY) * distance,
+                targetObj.position.y + height,
+                targetObj.position.z - Math.cos(rotY) * distance
+            );
+            camera.position.lerp(camDesiredPos, Math.min(1, delta * 7));
+            camDesiredLook.set(targetObj.position.x, targetObj.position.y + lookHeight, targetObj.position.z);
+            camLookAt.lerp(camDesiredLook, Math.min(1, delta * 10));
+            camera.lookAt(camLookAt);
+        }
+
+        // 8. 動畫主迴圈
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = Math.min(clock.getDelta(), 0.05);
+
+            if (mixer) mixer.update(delta);
+            if (enemyMixer) enemyMixer.update(delta);
+
+            updateGoreParticles(delta);
+
+            const activeTarget = isDriving ? carGroup : (myModel || carGroup);
+            updateRain(delta, activeTarget.position);
+
+            sunLight.position.set(activeTarget.position.x + 28, activeTarget.position.y + 48, activeTarget.position.z + 30);
+            sunLight.target.position.copy(activeTarget.position);
+
+            if (enemyHitFlash > 0) {
+                enemyHitFlash -= delta;
+                if (enemyHitFlash <= 0) setEnemyFlash(false);
+            }
+            if (carHitCooldown > 0) carHitCooldown -= delta;
+
+            if (enemyAlive && (enemyVel.lengthSq() > 0.01 || enemyGroup.position.y > 0)) {
+                enemyGroup.position.addScaledVector(enemyVel, delta);
+                enemyVel.y -= 16.0 * delta;
+                enemyGroup.rotation.x += enemySpinVel * delta;
+                const eGround = getGroundHeight(enemyGroup.position.x, enemyGroup.position.z, enemyGroup.position.y, 0.5);
+                if (enemyGroup.position.y <= eGround) {
+                    enemyGroup.position.y = eGround;
+                    enemyVel.y = 0;
+                    enemyVel.x *= 0.8;
+                    enemyVel.z *= 0.8;
+                    enemySpinVel *= 0.7;
+                    enemyGroup.rotation.x *= 0.7;
+                }
+                resolveWallCollisions(enemyGroup.position, enemyGroup.position.y, 0.45, 1.0);
+            }
+
+            let moveForward = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) moveForward += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) moveForward -= 1;
+            if (joyInputY !== 0) moveForward = Math.max(-1, Math.min(1, moveForward - joyInputY));
+
+            let turnAxis = 0;
+            if (keys['KeyA'] || keys['ArrowLeft']) turnAxis += 1;
+            if (keys['KeyD'] || keys['ArrowRight']) turnAxis -= 1;
+            if (joyInputX !== 0) turnAxis = Math.max(-1, Math.min(1, turnAxis - joyInputX));
+
+            if (isDriving) {
+                if (moveForward > 0.05) carSpeed = Math.min(maxForwardSpeed, carSpeed + carAccel * moveForward * delta);
+                else if (moveForward < -0.05) carSpeed = Math.max(maxReverseSpeed, carSpeed + carAccel * moveForward * delta);
+                else {
+                    if (carSpeed > 0) carSpeed = Math.max(0, carSpeed - carFriction * delta);
+                    else if (carSpeed < 0) carSpeed = Math.min(0, carSpeed + carFriction * delta);
+                }
+
+                if (Math.abs(carSpeed) > 0.1 && turnAxis !== 0) {
+                    const steerDir = carSpeed >= 0 ? 1 : -1;
+                    carGroup.rotation.y += 2.5 * delta * steerDir * turnAxis;
+                }
+
+                carGroup.position.x += Math.sin(carGroup.rotation.y) * carSpeed * delta;
+                carGroup.position.z += Math.cos(carGroup.rotation.y) * carSpeed * delta;
+                resolveWallCollisions(carGroup.position, carGroup.position.y, 1.35, 0.85);
+
+                const carGround = getGroundHeight(carGroup.position.x, carGroup.position.z, carGroup.position.y, 0.45);
+                carGroup.position.y += (carGround - carGroup.position.y) * Math.min(1, delta * 14);
+
+                carWheels.forEach((w) => { w.rotation.x += (carSpeed * delta) / 0.36; });
+                if (myModel) myModel.position.copy(carGroup.position);
+
+                speedValEl.textContent = String(Math.round(Math.abs(carSpeed) * 6.5)).padStart(2, '0');
+
+                if (enemyAlive && carHitCooldown <= 0 && Math.abs(carSpeed) > 1.8) {
+                    if (carGroup.position.distanceTo(enemyGroup.position) <= 2.35) {
+                        const hitDir = new THREE.Vector3(Math.sin(carGroup.rotation.y) * Math.sign(carSpeed), 0, Math.cos(carGroup.rotation.y) * Math.sign(carSpeed)).normalize();
+                        const knockVel = hitDir.multiplyScalar(Math.max(6, Math.abs(carSpeed) * 1.15));
+                        knockVel.y = 6.5;
+                        damageEnemy(Math.abs(carSpeed) > 7 ? 100 : 55, knockVel);
+                        carHitCooldown = 0.5;
+                    }
+                }
+
+                if (enemyAlive && enemyVel.lengthSq() < 0.1) enemyGroup.lookAt(carGroup.position.x, enemyGroup.position.y, carGroup.position.z);
+                updateFollowCamera(carGroup, 7.8, 3.4, 1.2, delta);
+            } else if (myModel) {
+                const nearCar = myModel.position.distanceTo(carGroup.position) <= 3.8;
+                mTaxiBtn.classList.toggle('ready', nearCar);
+                if (nearCar) {
+                    vehicleStatusEl.textContent = touchUiEnabled ? '按「上車」揸市區紅的' : '按 R 上市區紅的';
+                    vehicleStatusEl.style.display = 'block';
+                } else {
+                    vehicleStatusEl.style.display = 'none';
+                }
+
+                if (!isPunching) {
+                    if (turnAxis !== 0) myModel.rotation.y += 2.6 * delta * turnAxis;
+
+                    if (Math.abs(moveForward) > 0.05) {
+                        const speed = (moveForward > 0 ? 3.2 : 2.0) * delta * moveForward;
+                        myModel.position.x += Math.sin(myModel.rotation.y) * speed;
+                        myModel.position.z += Math.cos(myModel.rotation.y) * speed;
+                        resolveWallCollisions(myModel.position, playerGroundY, 0.42, 1.0);
+                        isMoving = true;
+                        if (!isJumping && walkAction) playAction(walkAction);
+                    } else {
+                        isMoving = false;
+                        if (!isJumping && !isPunching && idleAction) playAction(idleAction);
+                    }
+                }
+
+                const groundBelow = getGroundHeight(myModel.position.x, myModel.position.z, playerGroundY, 0.95);
+                if (playerGroundY > groundBelow + 0.02) {
+                    playerVelY -= 18.0 * delta;
+                    playerGroundY = Math.max(groundBelow, playerGroundY + playerVelY * delta);
+                    if (playerGroundY <= groundBelow) playerVelY = 0;
+                } else {
+                    playerGroundY = THREE.MathUtils.lerp(playerGroundY, groundBelow, Math.min(1, delta * 18));
+                    playerVelY = 0;
+                }
+
+                if (enemyAlive && enemyVel.lengthSq() < 0.1) enemyGroup.lookAt(myModel.position.x, myModel.position.y, myModel.position.z);
+
+                if (isPunching && punchAction && !hasDealtDamage && enemyAlive) {
+                    const duration = punchAction.getClip().duration || 1;
+                    if (punchAction.time >= duration * 0.3) {
+                        if (myModel.position.distanceTo(enemyGroup.position) <= 2.2) damageEnemy(25);
+                        hasDealtDamage = true;
+                    }
+                }
+
+                if (isJumping && jumpAction) {
+                    const t = jumpAction.time;
+                    if (t >= 0.45 && t <= 1.65) {
+                        const jumpOffset = Math.sin(((t - 0.45) / 1.2) * Math.PI) * 1.25;
+                        myModel.position.x += Math.sin(myModel.rotation.y) * 3.0 * delta;
+                        myModel.position.z += Math.cos(myModel.rotation.y) * 3.0 * delta;
+                        resolveWallCollisions(myModel.position, playerGroundY + jumpOffset, 0.42, 1.0);
+                        myModel.position.y = playerGroundY + jumpOffset;
+                    } else {
+                        myModel.position.y = playerGroundY;
+                    }
+                } else {
+                    myModel.position.y = playerGroundY;
+                }
+
+                updateFollowCamera(myModel, 4.6, 2.3, 1.35, delta);
+            }
+
+            if (composer && bloomEnabled) composer.render();
+            else renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
